@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>타임워치</title>
+<meta name="claude:search" content="스톱워치와 카운트다운 타이머를 한 화면에서 쓰는 타임워치. 시작, 정지, 랩 기록, 분·초 설정과 빠른 시간 버튼이 있다. 붉은 육상 트랙 위에 흰 시계판이 놓인 모습. Stopwatch, timer, lap counter.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@600&family=Noto+Sans+KR:wght@400;700&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#b93a26,#4a150d);--lane:light-dark(#cf5e49,#67261b);--dial:light-dark(#fff,#1d1311);--ink:light-dark(#1d1311,#fff);--soft:light-dark(#6b5a56,#c9b3ae);--hand:light-dark(#b93a26,#ff8069)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+body{margin:0;min-height:100vh;color:#fff;font:16px/1.5 "Noto Sans KR",sans-serif;overflow-x:clip;
+background:repeating-linear-gradient(90deg,var(--lane) 0 3px,transparent 3px 20vw) 10vw 0,var(--bg)}
+main{max-width:980px;margin:auto;padding:20px 16px 40px;display:grid;gap:20px}
+header{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px}
+h1{font-size:32px;line-height:1.05;margin:0}
+button,input{font:inherit;border:0;min-height:48px;border-radius:8px}
+button{cursor:pointer;font-weight:700;padding:0 18px;background:var(--dial);color:var(--ink)}
+button:disabled{cursor:default;opacity:.6}
+:focus-visible{outline:3px solid #fff;outline-offset:3px}
+.tabs{display:flex;background:var(--dial);border-radius:8px}
+.tabs button[aria-pressed=true]{background:var(--ink);color:var(--dial)}
+#dial{position:relative;width:min(100%,430px,62vh);min-width:280px;margin:auto;aspect-ratio:1}
+svg{width:100%;display:block}
+#time{position:absolute;inset:60% 0 auto;text-align:center;color:var(--ink);font:600 clamp(38px,11vw,54px)/1 "Barlow Semi Condensed",sans-serif;font-variant-numeric:tabular-nums}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:12px;max-width:430px;width:100%;margin:auto}
+.row button{min-height:60px;font-size:19px}
+#go{background:light-dark(#1d1311,#fff);color:light-dark(#fff,#1d1311)}
+section{background:var(--dial);color:var(--ink);border-radius:12px;padding:20px;max-width:430px;width:100%;margin:0 auto}
+h2{font-size:19px;margin:0 0 8px}p{margin:0;color:var(--soft)}
+ol{list-style:none;margin:0;padding:0;max-height:330px;overflow:auto}
+li{display:grid;grid-template-columns:4em 1fr auto;gap:8px;padding:9px 0;border-top:1px solid light-dark(#e4d9d6,#443330);font-variant-numeric:tabular-nums}
+li b{text-align:right}
+.set{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:12px}
+label{font-weight:700}
+input{width:100%;padding:0 12px;font-size:20px;background:light-dark(#f3ebe9,#33231f);color:var(--ink)}
+#presets{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+#presets button{background:light-dark(#f3ebe9,#33231f);padding:0}
+section :focus-visible{outline-color:var(--hand)}
+#msg{min-height:24px;text-align:center;font-weight:700;color:#fff}
+@media(min-width:680px){main{grid-template-columns:1.2fr 1fr;align-items:start;column-gap:32px}header{grid-column:1/-1}#side{grid-column:2;grid-row:2}#watch{grid-column:1;grid-row:2}}
+</style>
+</head>
+<body>
+<main>
+<header><h1>타임워치</h1>
+<div class="tabs"><button id="mSw">스톱워치</button><button id="mTm">타이머</button></div></header>
+<div id="watch">
+<div id="dial"><svg viewBox="0 0 400 400" aria-hidden="true">
+<circle cx="200" cy="206" r="192" fill="#0004"/><circle cx="200" cy="200" r="192" fill="#1d1311"/><circle cx="200" cy="200" r="178" fill="var(--dial)"/>
+<g id="ticks"></g>
+<g id="hand"><path d="M197 230 L198.5 44 h3 L203 230z" fill="var(--hand)"/></g><circle cx="200" cy="200" r="9" fill="var(--hand)"/></svg>
+<div id="time" role="timer">00:00.00</div></div>
+<p id="msg" role="status"></p>
+<div class="row"><button id="sub">초기화</button><button id="go">시작</button></div>
+</div>
+<div id="side">
+<section id="laps"><h2>랩 기록</h2><p id="none">달리는 중에 ‘랩’을 누르면 구간 기록이 쌓입니다.</p><ol id="list"></ol></section>
+<section id="setup"><h2>시간 설정</h2><div class="set"><label>분<input id="min" type="number" inputmode="numeric" min="0" max="99"></label><label>초<input id="sec" type="number" inputmode="numeric" min="0" max="59"></label></div><div id="presets"></div></section>
+</div>
+</main>
+<script>
+{
+const $=i=>document.getElementById(i),KEY='timewatch-v1';
+// 화면을 닫았다 열어도 이어지도록 이 기기에 저장하는 상태
+let s={mode:'sw',sw:{on:false,at:0,acc:0,laps:[]},tm:{on:false,end:0,total:180000,left:180000}};
+try{const o=JSON.parse(localStorage.getItem(KEY));if(o&&o.sw&&o.tm)s=o}catch{}
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(s))}catch{}};
+const p=n=>String(n).padStart(2,'0');
+const fmt=ms=>{const c=Math.floor(ms/10),h=Math.floor(c/360000);return (h?h+':':'')+p(Math.floor(c/6000)%60)+':'+p(Math.floor(c/100)%60)+'.'+p(c%100)};
+const fmtT=ms=>{const t=Math.ceil(ms/1000);return p(Math.floor(t/60))+':'+p(t%60)};
+const swMs=()=>s.sw.acc+(s.sw.on?Math.max(0,Date.now()-s.sw.at):0);
+const tmMs=()=>s.tm.on?Math.max(0,s.tm.end-Date.now()):s.tm.left;
+let audio;
+const wake=()=>{try{audio??=new (window.AudioContext||window.webkitAudioContext)();audio.resume().catch(()=>{})}catch{}};
+const beep=()=>{if(!audio)return;for(let i=0;i<4;i++){const o=audio.createOscillator(),g=audio.createGain(),t=audio.currentTime+i*.4;o.frequency.value=880;g.gain.value=.25;o.connect(g).connect(audio.destination);o.start(t);o.stop(t+.2)}};
+
+$('ticks').innerHTML=Array.from({length:60},(_,i)=>`<path d="M200 30v${i%5?9:20}" stroke="var(--ink)" stroke-width="${i%5?2:5}" transform="rotate(${i*6} 200 200)"/>`).join('')+
+ Array.from({length:12},(_,i)=>{const a=i*Math.PI/6;return `<text x="${200+132*Math.sin(a)}" y="${208-132*Math.cos(a)}" text-anchor="middle" font-size="23" font-weight="600" font-family="Barlow Semi Condensed,sans-serif" fill="var(--ink)">${i*5||60}</text>`}).join('');
+$('presets').innerHTML=[1,3,5,10,15,25].map(m=>`<button data-m="${m}">${m}분</button>`).join('');
+
+function face(){
+ const sw=s.mode==='sw',ms=sw?swMs():tmMs();
+ $('time').textContent=sw?fmt(ms):fmtT(ms);
+ $('hand').setAttribute('transform',`rotate(${(ms/1000%60)*6} 200 200)`);
+}
+function fields(){const t=Math.round(s.tm.total/1000);$('min').value=Math.floor(t/60);$('sec').value=t%60}
+function draw(){
+ const sw=s.mode==='sw',on=s[s.mode].on;
+ $('mSw').setAttribute('aria-pressed',sw);$('mTm').setAttribute('aria-pressed',!sw);
+ $('laps').hidden=!sw;$('setup').hidden=sw;
+ $('go').textContent=on?'정지':(sw?s.sw.acc>0:s.tm.left<s.tm.total&&s.tm.left>0)?'계속':'시작';
+ $('sub').textContent=sw&&on?'랩':'초기화';
+ for(const e of document.querySelectorAll('#setup input,#setup button'))e.disabled=s.tm.on;
+ const L=s.sw.laps,d=L.map((x,i)=>x-(L[i-1]||0)),lo=Math.min(...d),hi=Math.max(...d);
+ $('none').hidden=L.length>0;
+ $('list').innerHTML=d.map((x,i)=>`<li><span>${i+1}랩</span><span>${d.length>1&&lo<hi?x===lo?'가장 빠름':x===hi?'가장 느림':'':''}</span><b>${fmt(x)}</b></li>`).reverse().join('');
+ face();save();
+}
+let raf=0;
+function loop(){
+ raf=0;
+ if(s.tm.on&&tmMs()<=0){s.tm.on=false;s.tm.left=0;$('msg').textContent='시간이 다 됐습니다';beep();draw()}
+ face();run();
+}
+function run(){if(!raf&&(s.sw.on||s.tm.on))raf=requestAnimationFrame(loop)}
+$('go').onclick=()=>{
+ wake();$('msg').textContent='';
+ if(s.mode==='sw'){const w=s.sw;if(w.on){w.acc=swMs();w.on=false}else{w.at=Date.now();w.on=true}}
+ else{const t=s.tm;if(t.on){t.left=tmMs();t.on=false}else{if(t.left<=0)t.left=t.total;if(t.total<=0){$('msg').textContent='1초 이상으로 설정하세요';return}t.end=Date.now()+t.left;t.on=true}}
+ draw();run();
+};
+$('sub').onclick=()=>{
+ $('msg').textContent='';
+ if(s.mode==='sw'){if(s.sw.on)s.sw.laps.push(swMs());else s.sw={on:false,at:0,acc:0,laps:[]}}
+ else{s.tm.on=false;s.tm.left=s.tm.total}
+ draw();
+};
+const setT=ms=>{s.tm.total=s.tm.left=ms;$('msg').textContent='';draw()};
+const num=(i,m)=>Math.min(m,Math.max(0,Math.floor(+$(i).value||0)));
+for(const i of ['min','sec']){$(i).oninput=()=>setT((num('min',99)*60+num('sec',59))*1000);$(i).onblur=fields}
+$('presets').onclick=e=>{const m=e.target.dataset.m;if(m){setT(m*60000);fields()}};
+$('mSw').onclick=()=>{s.mode='sw';draw()};$('mTm').onclick=()=>{s.mode='tm';draw()};
+fields();draw();run();
+}
+</script>
+</body>
+</html>
